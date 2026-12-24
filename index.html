@@ -955,19 +955,28 @@
                   <label for="aiProvider" class="field-label">Nhà cung cấp</label>
                   <select id="aiProvider" class="field-input text-xs">
                     <option value="gemini">Google Gemini API</option>
+                    <option value="deepseek">DeepSeek API</option>
                     <option value="openai">OpenAI API (ChatGPT)</option>
                     <option value="custom">Custom OpenAI-Compatible</option>
                   </select>
                 </div>
                 <div>
                   <label for="aiModel" class="field-label">Model</label>
-                  <input id="aiModel" type="text" placeholder="gemini-2.5-flash" class="field-input text-xs" />
+                  <input id="aiModel" type="text" list="aiModelSuggestions" placeholder="gemini-2.5-flash" class="field-input text-xs" />
+                  <datalist id="aiModelSuggestions">
+                    <option value="gemini-2.5-flash"></option>
+                    <option value="gemini-2.5-pro"></option>
+                    <option value="deepseek-chat"></option>
+                    <option value="deepseek-reasoner"></option>
+                    <option value="gpt-4o-mini"></option>
+                    <option value="gpt-4o"></option>
+                  </datalist>
                 </div>
               </div>
 
               <div id="customEndpointWrap" class="hidden">
                 <label for="aiCustomUrl" class="field-label">Endpoint URL (HTTPS)</label>
-                <input id="aiCustomUrl" type="url" placeholder="https://api.deepseek.com/v1/chat/completions" class="field-input text-xs" />
+                <input id="aiCustomUrl" type="url" placeholder="https://openrouter.ai/api/v1/chat/completions" class="field-input text-xs" />
               </div>
 
               <div>
@@ -3364,7 +3373,8 @@ Hãy đọc các chỉ số và lịch sử giao dịch thực chiến bên dư�
         }
 
         const provider = state.settings.aiProvider || 'gemini';
-        const model = (state.settings.aiModel || '').trim() || (provider === 'gemini' ? 'gemini-2.5-flash' : 'gpt-4o-mini');
+        const defaultModel = provider === 'gemini' ? 'gemini-2.5-flash' : (provider === 'deepseek' ? 'deepseek-chat' : 'gpt-4o-mini');
+        const model = (state.settings.aiModel || '').trim() || defaultModel;
         const m = computeMetricsFromTrades(pool, session ? Number(session.initialCapital) : 10000);
         const promptBase = isBT ? (state.settings.aiPromptBacktest || DEFAULT_PROMPT_BACKTEST) : (state.settings.aiPromptLive || DEFAULT_PROMPT_LIVE);
         const context = `${promptBase}\n\n=== PHIÊN ===\n${JSON.stringify(session || { mode: state.settings.activeMode }, null, 2)}\n\n=== CHỈ SỐ ===\n${JSON.stringify({
@@ -3384,12 +3394,18 @@ Hãy đọc các chỉ số và lịch sử giao dịch thực chiến bên dư�
             if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
             reply = data?.candidates?.[0]?.content?.parts?.map((p) => p.text).join('\n') || 'Không có nội dung.';
           } else {
-            const endpoint = provider === 'openai' ? 'https://api.openai.com/v1/chat/completions' : (state.settings.aiCustomUrl || '').trim();
+            const endpoint = provider === 'openai'
+              ? 'https://api.openai.com/v1/chat/completions'
+              : (provider === 'deepseek'
+                ? 'https://api.deepseek.com/chat/completions'
+                : (state.settings.aiCustomUrl || '').trim());
             if (!endpoint.startsWith('https://')) throw new Error('Custom Endpoint phải dùng https://');
+            const reqBody = { model, messages: [{ role: 'user', content: context }] };
+            if (!model.toLowerCase().includes('reasoner')) reqBody.temperature = 0.4;
             const res = await fetch(endpoint, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-              body: JSON.stringify({ model, messages: [{ role: 'user', content: context }], temperature: 0.4 })
+              body: JSON.stringify(reqBody)
             });
             const data = await res.json();
             if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
@@ -3769,9 +3785,19 @@ Hãy đọc các chỉ số và lịch sử giao dịch thực chiến bên dư�
         document.getElementById('aiProvider').addEventListener('change', (e) => {
           document.getElementById('customEndpointWrap').classList.toggle('hidden', e.target.value !== 'custom');
           const m = document.getElementById('aiModel');
-          if (e.target.value === 'gemini') m.value = 'gemini-2.5-flash';
-          else if (e.target.value === 'openai') m.value = 'gpt-4o-mini';
-          else m.value = 'deepseek-chat';
+          if (e.target.value === 'gemini') {
+            m.value = 'gemini-2.5-flash';
+            m.placeholder = 'gemini-2.5-flash';
+          } else if (e.target.value === 'deepseek') {
+            m.value = 'deepseek-chat';
+            m.placeholder = 'deepseek-chat hoặc deepseek-reasoner';
+          } else if (e.target.value === 'openai') {
+            m.value = 'gpt-4o-mini';
+            m.placeholder = 'gpt-4o-mini';
+          } else {
+            m.value = '';
+            m.placeholder = 'Nhập tên model...';
+          }
         });
         document.getElementById('btnToggleApiKey').addEventListener('click', () => {
           const el = document.getElementById('aiApiKey');
